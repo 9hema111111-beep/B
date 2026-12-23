@@ -22,14 +22,50 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew
+      - name: Unzip project if needed & locate Gradle root
+        id: locate
+        run: |
+          # فك أي ملف zip للمشروع لو موجود في الريبو
+          for z in *.zip; do
+            if [ -f "$z" ]; then
+              echo "Unzipping $z..."
+              unzip -o -q "$z" -d _unzipped_project
+            fi
+          done
+
+          # تحديد مجلد مشروع الأندرويد تلقائياً
+          GRADLE_DIR=""
+          if [ -f "gradlew" ] || [ -f "settings.gradle" ] || [ -f "settings.gradle.kts" ]; then
+            GRADLE_DIR="."
+          else
+            FOUND=$(find . -maxdepth 4 \( -name "gradlew" -o -name "settings.gradle" -o -name "settings.gradle.kts" \) | head -n 1)
+            if [ -n "$FOUND" ]; then
+              GRADLE_DIR=$(dirname "$FOUND")
+            fi
+          fi
+
+          if [ -z "$GRADLE_DIR" ]; then
+            echo "ERROR: No Android project (gradlew / settings.gradle) found in repo or zip!"
+            ls -la
+            exit 1
+          fi
+
+          echo "Found Android project at: $GRADLE_DIR"
+          echo "project_dir=$GRADLE_DIR" >> "$GITHUB_OUTPUT"
 
       - name: Build Debug APK
-        run: ./gradlew assembleDebug
+        working-directory: ${{ steps.locate.outputs.project_dir }}
+        run: |
+          if [ -f "./gradlew" ]; then
+            chmod +x ./gradlew
+            ./gradlew assembleDebug --no-daemon
+          else
+            gradle assembleDebug --no-daemon
+          fi
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: thabat-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: "**/build/outputs/apk/debug/*.apk"
+          if-no-files-found: error
